@@ -16,5 +16,6 @@
   "walrusPackageIds": ["0x98da433aa0139512c210597b1c5e3df6cd121d8d77f8652691bb66fadfc8aa1b"],
   "aggregatorUrl": "https://aggregator.walrus-mainnet.walrus.space",
   "firstEpoch": 5,
-  "requireApproval": true
+  "requireApproval": true,
+  "autoApproveAfterHours": null
 }

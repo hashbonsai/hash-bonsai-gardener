@@ -23,6 +23,8 @@ import { composeReport, operatorNotice } from './write'
 export type RoundConfig = {
   /** Hold every report for a person to approve (`npm run approve`) before it is stored. */
   requireApproval: boolean
+  /** With approval on: hours after which a draft nobody decided on is approved by itself; null to wait for a person. */
+  autoApproveAfterHours: number | null
   /** Read and write Walrus Memory; off for `--no-memory`. */
   useMemory: boolean
   /** Compose and show, but store, remember, post and save nothing. */
@@ -74,7 +76,20 @@ export async function runRound(deps: RoundDeps): Promise<RoundOutcome> {
     if (state.pending) {
       const p = state.pending
       if (p.status === 'awaiting') {
-        await say(`awaiting-${p.epoch}`, `Epoch ${p.epoch}'s draft is waiting for a decision: npm run approve -- ${p.epoch}, npm run reject -- ${p.epoch}  or  npm run redo -- ${p.epoch}`)
+        const hours = deps.config.autoApproveAfterHours
+        const dueMs = hours === null ? null : p.createdAtMs + hours * HOUR_MS
+        if (hours !== null && dueMs !== null && now >= dueMs) {
+          // Nobody decided in time: the draft goes out as if approved, with no note.
+          const approved: Pending = { ...p, status: 'approved' }
+          state.pending = approved
+          persist()
+          await say(`auto-approved-${p.epoch}`, `Epoch ${p.epoch}'s draft was approved automatically: no decision came within ${hours} hours.`)
+          return await publish(deps, state, approved, persist, say)
+        }
+        await say(
+          `awaiting-${p.epoch}`,
+          `Epoch ${p.epoch}'s draft is waiting for a decision: npm run approve -- ${p.epoch}, npm run reject -- ${p.epoch}  or  npm run redo -- ${p.epoch}${dueMs === null ? '' : `; without one it goes out by itself at ${utcMinute(dueMs)}`}`,
+        )
         persist()
         return { kind: 'awaiting-approval', epoch: p.epoch }
       }
@@ -164,7 +179,7 @@ export async function runRound(deps: RoundDeps): Promise<RoundOutcome> {
 
     if (deps.config.dryRun) {
       deps.log(`dry run: epoch ${epoch} composed (${draft.fallback ? `figures only: ${draft.fallbackReason}` : `${draft.attempts} attempt(s), model ${draft.model}`}); nothing stored`)
-      await deps.notifier.send(draftMessage(epoch, draft, deps.store.url(PLACEHOLDER_BLOB_ID), false))
+      await deps.notifier.send(draftMessage(epoch, draft, deps.store.url(PLACEHOLDER_BLOB_ID), false, null))
       return { kind: 'dry-run', epoch, draft }
     }
 
@@ -181,7 +196,8 @@ export async function runRound(deps: RoundDeps): Promise<RoundOutcome> {
     persist()
 
     if (pending.status === 'awaiting') {
-      await deps.notifier.send(draftMessage(epoch, draft, deps.store.url(PLACEHOLDER_BLOB_ID), true))
+      const hours = deps.config.autoApproveAfterHours
+      await deps.notifier.send(draftMessage(epoch, draft, deps.store.url(PLACEHOLDER_BLOB_ID), true, hours === null ? null : pending.createdAtMs + hours * HOUR_MS))
       return { kind: 'awaiting-approval', epoch }
     }
     return await publish(deps, state, pending, persist, say)
@@ -297,7 +313,13 @@ export async function loadPrevious(store: ReportStore, newestBlobId: string | nu
 
 // ── What the operator is shown ──────────────────────────────────────────────
 
-function draftMessage(epoch: number, draft: Draft, url: string, awaiting: boolean): string {
+const HOUR_MS = 3_600_000
+/** "2026-12-13 15:01 UTC" */
+function utcMinute(ms: number): string {
+  return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+}
+
+function draftMessage(epoch: number, draft: Draft, url: string, awaiting: boolean, autoApproveAtMs: number | null): string {
   const how = draft.fallback ? `figures only (${draft.fallbackReason})` : `${draft.attempts} attempt(s), model ${draft.model}`
   return [
     `Epoch ${epoch} draft${awaiting ? ' — waiting for your decision' : ' (dry run)'}: ${how}${draft.executeMissing ? '; the ballot result was never applied in time' : ''}`,
@@ -310,7 +332,7 @@ function draftMessage(epoch: number, draft: Draft, url: string, awaiting: boolea
     '',
     '— Farcaster cast (by hand for now) —',
     `${draft.cast}${castSuffix(url)}`,
-    ...(awaiting ? ['', `Approve:  npm run approve -- ${epoch} [--note "how to write next time"]`, `Reject:   npm run reject -- ${epoch} [--note "why"]`, `Redo:     npm run redo -- ${epoch} [--note "how to write it this time"]  (drops this draft; the next round writes it again)`] : []),
+    ...(awaiting ? ['', `Approve:  npm run approve -- ${epoch} [--note "how to write next time"]`, `Reject:   npm run reject -- ${epoch} [--note "why"]`, `Redo:     npm run redo -- ${epoch} [--note "how to write it this time"]  (drops this draft; the next round writes it again)`, ...(autoApproveAtMs === null ? [] : [`Goes out by itself at ${utcMinute(autoApproveAtMs)} unless you approve, reject or redo it first.`])] : []),
   ].join('\n')
 }
 

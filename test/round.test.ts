@@ -279,6 +279,90 @@ describe('writing a waiting draft again (redo)', () => {
   })
 })
 
+describe('a draft nobody decides on', () => {
+  const auto = { autoApproveAfterHours: 24 }
+  const editorNotes = (k: ReturnType<typeof kit>) => k.memory.texts.filter((t) => t.startsWith('gardener:editor-note'))
+
+  it('keeps waiting until the hours are up, and saves nothing before then', async () => {
+    const k = kit({ config: auto })
+    await k.round()
+    k.advance(23 * HOUR)
+    expect(await k.round()).toEqual({ kind: 'awaiting-approval', epoch: 5 })
+    expect(k.store.saved).toHaveLength(0)
+    expect(k.state.current.pending).toMatchObject({ epoch: 5, status: 'awaiting' })
+  })
+
+  it('is approved by itself once the hours are up, with no note, and says so', async () => {
+    const k = kit({ config: auto })
+    await k.round()
+    k.advance(24 * HOUR)
+    expect(await k.round()).toMatchObject({ kind: 'published', epoch: 5 })
+    expect(k.store.saved).toHaveLength(1)
+    expect(k.state.current.pending).toBeNull()
+    expect(k.state.current.lastReportedEpoch).toBe(5)
+    expect(k.notifier.messages.join('\n')).toContain('approved automatically')
+    expect(editorNotes(k)).toEqual([])
+  })
+
+  it('waits for a person however long it takes when no hours are set', async () => {
+    const k = kit()
+    await k.round()
+    k.advance(200 * HOUR)
+    expect(await k.round()).toEqual({ kind: 'awaiting-approval', epoch: 5 })
+    expect(k.store.saved).toHaveLength(0)
+  })
+
+  it('goes out as the person decided when they approve before the hours are up, with their note', async () => {
+    const k = kit({ config: auto })
+    await k.round()
+    k.advance(10 * HOUR)
+    approve(k, 'Shorter next time.')
+    expect(await k.round()).toMatchObject({ kind: 'published', epoch: 5 })
+    expect(k.store.saved).toHaveLength(1)
+    expect(editorNotes(k)).toHaveLength(1)
+    expect(editorNotes(k)[0]).toContain('Shorter next time.')
+    expect(k.notifier.messages.join('\n')).not.toContain('approved automatically')
+  })
+
+  it('counts the hours of a draft written again from its own start, not from the one dropped', async () => {
+    const OTHER = { ...GOOD, en: 'Epoch 5 closed with 2 players. Burns came to 3.', observations: [{ metric: 'burns', direction: 'down', statement: 'Burns may ease.' }] }
+    const k = kit({ config: auto, llmOutputs: [GOOD, OTHER] })
+    await k.round()
+    k.advance(20 * HOUR)
+    k.state.save(applyRedo(k.state.load(), 5, null))
+    // The new draft is made 21 hours after the first one.
+    k.advance(HOUR)
+    expect(await k.round()).toEqual({ kind: 'awaiting-approval', epoch: 5 })
+    // 25 hours after the dropped draft, 4 after this one.
+    k.advance(4 * HOUR)
+    expect(await k.round()).toEqual({ kind: 'awaiting-approval', epoch: 5 })
+    expect(k.store.saved).toHaveLength(0)
+    // 24 hours after this one.
+    k.advance(20 * HOUR)
+    expect(await k.round()).toMatchObject({ kind: 'published', epoch: 5 })
+    expect(k.store.saved[0].report.text.en).toBe(OTHER.en)
+  })
+
+  it('tells the operator when it goes out by itself, in the draft and in the reminder, only when hours are set', async () => {
+    const k = kit({ config: auto })
+    await k.round()
+    // The draft was made at NOW (2026-11-08 01:00 UTC), so it is due 24 hours on.
+    const due = new Date(NOW + 24 * HOUR).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+    expect(due).toBe('2026-11-09 01:00 UTC')
+    expect(k.notifier.messages.at(-1)).toContain(`Goes out by itself at ${due} unless you approve, reject or redo it first.`)
+    k.advance(HOUR)
+    await k.round()
+    expect(k.notifier.messages.at(-1)).toContain(`without one it goes out by itself at ${due}`)
+
+    const manual = kit()
+    await manual.round()
+    manual.advance(HOUR)
+    await manual.round()
+    expect(manual.notifier.messages.join('\n')).toContain('waiting for your decision')
+    expect(manual.notifier.messages.join('\n')).not.toMatch(/by itself/i)
+  })
+})
+
 describe('a report that needs no approval', () => {
   it('is composed and published in one round', async () => {
     const k = kit({ config: { requireApproval: false } })

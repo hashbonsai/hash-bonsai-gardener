@@ -60,7 +60,7 @@ async function main(): Promise<number> {
 
   try {
     const outcome = await runRound({
-      config: { requireApproval: config.requireApproval, useMemory, dryRun: flag('dry-run') },
+      config: { requireApproval: config.requireApproval, autoApproveAfterHours: config.autoApproveAfterHours, useMemory, dryRun: flag('dry-run') },
       nowMs: Date.now,
       state: fileStateStore(config.stateFile, () => initialState(config.firstEpoch - 1)),
       src: liveSources(tatum.client, httpGraphQl(config.graphqlUrl), config.chain, config.address),

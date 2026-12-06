@@ -483,6 +483,7 @@ describe('the configuration', () => {
   it('fills in the defaults: approval on, the MemWal relayer, the prompt file, mainnet game ids', () => {
     const c = parseConfig(good())
     expect(c.requireApproval).toBe(true)
+    expect(c.autoApproveAfterHours).toBeNull()
     expect(c.memwal.serverUrl).toBe('https://relayer.memory.walrus.xyz')
     expect(c.promptFile).toBe('prompts/system.md')
     expect(c.webhookFile).toBeNull()
@@ -496,11 +497,22 @@ describe('the configuration', () => {
     ['walrusPackageIds', { walrusPackageIds: [] }, /walrusPackageIds/],
     ['walrusPackageIds', { walrusPackageIds: ['not an id'] }, /walrusPackageIds/],
     ['requireApproval', { requireApproval: 'no' }, /requireApproval/],
+    ['autoApproveAfterHours (zero)', { autoApproveAfterHours: 0 }, /autoApproveAfterHours/],
+    ['autoApproveAfterHours (over a week)', { autoApproveAfterHours: 169 }, /autoApproveAfterHours/],
+    ['autoApproveAfterHours (a fraction)', { autoApproveAfterHours: 1.5 }, /autoApproveAfterHours/],
+    ['autoApproveAfterHours (a string)', { autoApproveAfterHours: '24' }, /autoApproveAfterHours/],
+    ['autoApproveAfterHours (without approval)', { requireApproval: false, autoApproveAfterHours: 24 }, /autoApproveAfterHours/],
     ['keyFile', { keyFile: '' }, /"keyFile"/],
     ['memwal', { memwal: { keyFile: 'x' } }, /memwal.*accountId/],
     ['testnet', { network: 'testnet' }, /testnet deployment must give its own "chain"/],
   ])('refuses a bad %s', (_name, patch, message) => {
     expect(() => parseConfig({ ...good(), ...patch })).toThrow(message)
+  })
+
+  it('reads the hours a draft waits before it is approved by itself, or none', () => {
+    expect(parseConfig({ ...good(), autoApproveAfterHours: 24 }).autoApproveAfterHours).toBe(24)
+    expect(parseConfig({ ...good(), autoApproveAfterHours: 168 }).autoApproveAfterHours).toBe(168)
+    expect(parseConfig({ ...good(), autoApproveAfterHours: null }).autoApproveAfterHours).toBeNull()
   })
 
   describe('the model-call limits', () => {

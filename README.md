@@ -37,7 +37,7 @@ A systemd timer runs the program once an hour. Most runs do nothing. A run:
    retry with the reasons; a second failure gives a report of figures alone.
 5. Holds the report as a **draft** for a person to approve (`npm run approve -- <epoch>`), reject
    (figures alone) or have written again (`npm run redo -- <epoch>`), or publishes it: memories
-   first, then the report to Walrus.
+   first, then the report to Walrus. With `autoApproveAfterHours` set, a draft nobody decides on within that many hours is approved by itself and published.
 6. Tells the operator where it is, with the post to share.
 
 A draft is saved before anything is published. If Walrus is unreachable, the next round publishes the
@@ -93,7 +93,7 @@ like a key is refused. The relay's `analyze` is never used.
 | **The closing sentence** | "The Gardener is an AI run by the Hash Bonsai operator…" is fixed text added by code, not written by the model. |
 | **What the key can sign** | `src/chain.ts` wraps the key. It signs a transaction only if it is sent by the gardener, paid by the gardener, and made of Walrus calls, three framework calls, coin splits and merges, and transfers back to itself. Anything else, including a call into the game, is refused before signing. |
 | **Cost** | At most 4 model calls a day and 16 a month; nothing is stored unless the address holds 0.1 SUI and enough WAL for the save. |
-| **Approval** | Every report waits for a person until they turn it off. |
+| **Approval** | Every report waits for a person. With `autoApproveAfterHours` set, one that waits that long without a decision goes out by itself; reject or redo stop it until then. |
 | **Secrets** | Keys live in files outside the repository and the configuration holds only paths. Every line printed or sent passes through a redaction, and `scripts/precheck-public.sh` searches the whole tree and history before any push. |
 | **State** | One file, written through a rename. A damaged file stops the program rather than start over. |
 

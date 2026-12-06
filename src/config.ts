@@ -28,6 +28,8 @@ export type GardenerConfig = {
   firstEpoch: number
   /** Hold every report for `npm run approve`; a person turns this off by editing the file. */
   requireApproval: boolean
+  /** Hours a draft waits for a decision before it is approved by itself; null waits for a person however long it takes. */
+  autoApproveAfterHours: number | null
   model: string | null
   /** Raised model-call limits for a testnet rehearsal, whose epochs last minutes. Never set on mainnet. */
   llmLimits: LlmLimits | null
@@ -75,6 +77,16 @@ export function parseConfig(value: unknown): GardenerConfig {
   if (!Number.isInteger(firstEpoch) || (firstEpoch as number) < 1) throw new Error('config: "firstEpoch" must be a positive integer')
   const requireApproval = value.requireApproval ?? true
   if (typeof requireApproval !== 'boolean') throw new Error('config: "requireApproval" must be true or false')
+  // A week at most: while a draft waits, the next epoch's report cannot be written.
+  let autoApproveAfterHours: number | null = null
+  if (value.autoApproveAfterHours !== undefined && value.autoApproveAfterHours !== null) {
+    const hours = value.autoApproveAfterHours
+    if (!Number.isInteger(hours) || (hours as number) < 1 || (hours as number) > 168) {
+      throw new Error('config: "autoApproveAfterHours" must be a whole number of hours from 1 to 168, or left out')
+    }
+    if (!requireApproval) throw new Error('config: "autoApproveAfterHours" needs "requireApproval": true')
+    autoApproveAfterHours = hours as number
+  }
 
   const chain = value.chain === undefined ? MAINNET : (value.chain as ChainConfig)
   if (network === 'testnet' && value.chain === undefined) throw new Error('config: a testnet deployment must give its own "chain" (the game objects and event packages)')
@@ -109,6 +121,7 @@ export function parseConfig(value: unknown): GardenerConfig {
     aggregatorUrl: text(value, 'aggregatorUrl'),
     firstEpoch: firstEpoch as number,
     requireApproval,
+    autoApproveAfterHours,
     model: optionalText(value, 'model'),
     llmLimits,
     chain,

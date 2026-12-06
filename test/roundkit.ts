@@ -190,7 +190,7 @@ export function kit(
   const logs: string[] = []
   let now = over.now ?? NOW
   const deps: RoundDeps = {
-    config: { requireApproval: true, useMemory: true, dryRun: false, ...over.config },
+    config: { requireApproval: true, autoApproveAfterHours: null, useMemory: true, dryRun: false, ...over.config },
     nowMs: () => now,
     state: stateStore,
     src: sources(over.src),
