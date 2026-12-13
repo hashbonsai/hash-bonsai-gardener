@@ -75,10 +75,16 @@ export async function runRound(deps: RoundDeps): Promise<RoundOutcome> {
   try {
     if (state.pending) {
       const p = state.pending
+      const hours = deps.config.autoApproveAfterHours
+      const dueMs = hours === null ? null : p.createdAtMs + hours * HOUR_MS
+      const overdue = p.status === 'awaiting' && dueMs !== null && now >= dueMs
+      // A dry run stores nothing, so a draft that would go out now is only reported, not published.
+      if (deps.config.dryRun && (p.status !== 'awaiting' || overdue)) {
+        deps.log(`dry run: epoch ${p.epoch}'s draft would be published now (${overdue ? 'approved by itself' : p.status}); nothing stored`)
+        return { kind: 'dry-run', epoch: p.epoch, draft: p.draft }
+      }
       if (p.status === 'awaiting') {
-        const hours = deps.config.autoApproveAfterHours
-        const dueMs = hours === null ? null : p.createdAtMs + hours * HOUR_MS
-        if (hours !== null && dueMs !== null && now >= dueMs) {
+        if (overdue) {
           // Nobody decided in time: the draft goes out as if approved, with no note.
           const approved: Pending = { ...p, status: 'approved' }
           state.pending = approved

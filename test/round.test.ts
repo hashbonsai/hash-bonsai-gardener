@@ -361,6 +361,54 @@ describe('a draft nobody decides on', () => {
     expect(manual.notifier.messages.join('\n')).toContain('waiting for your decision')
     expect(manual.notifier.messages.join('\n')).not.toMatch(/by itself/i)
   })
+
+  describe('in a dry run', () => {
+    const dryRun = (k: ReturnType<typeof kit>, on: boolean) => {
+      k.deps.config = { ...k.deps.config, dryRun: on }
+    }
+
+    it('stores nothing once the hours are up, and the next real round publishes it once', async () => {
+      const k = kit({ config: auto })
+      await k.round()
+      k.advance(25 * HOUR)
+      dryRun(k, true)
+      expect(await k.round()).toMatchObject({ kind: 'dry-run', epoch: 5 })
+      expect(k.store.saved).toHaveLength(0)
+      expect(k.memory.texts).toHaveLength(0)
+      expect(k.state.current.pending).toMatchObject({ epoch: 5, status: 'awaiting' })
+      expect(k.notifier.messages.join('\n')).not.toContain('approved automatically')
+
+      dryRun(k, false)
+      expect(await k.round()).toMatchObject({ kind: 'published', epoch: 5 })
+      expect(k.store.saved).toHaveLength(1)
+    })
+
+    it('stores nothing for a draft a person approved, and the next real round publishes it once', async () => {
+      const k = kit()
+      await k.round()
+      approve(k, 'Shorter next time.')
+      dryRun(k, true)
+      expect(await k.round()).toMatchObject({ kind: 'dry-run', epoch: 5 })
+      expect(k.store.saved).toHaveLength(0)
+      expect(k.memory.texts).toHaveLength(0)
+      expect(k.state.current.pending).toMatchObject({ epoch: 5, status: 'approved' })
+
+      dryRun(k, false)
+      expect(await k.round()).toMatchObject({ kind: 'published', epoch: 5 })
+      expect(k.store.saved).toHaveLength(1)
+    })
+
+    it('stores nothing for a draft a person rejected', async () => {
+      const k = kit()
+      await k.round()
+      reject(k, 'Too cheerful.')
+      dryRun(k, true)
+      expect(await k.round()).toMatchObject({ kind: 'dry-run', epoch: 5 })
+      expect(k.store.saved).toHaveLength(0)
+      expect(k.memory.texts).toHaveLength(0)
+      expect(k.state.current.pending).toMatchObject({ epoch: 5, status: 'rejected' })
+    })
+  })
 })
 
 describe('a report that needs no approval', () => {
